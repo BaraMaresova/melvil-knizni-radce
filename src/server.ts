@@ -22,17 +22,19 @@ PRAVIDLA DOPORUČOVÁNÍ:
 8. Doporuč spíš 1–3 dobře zdůvodněné tituly než dlouhý seznam. Když se hodí, nabídni i související článek z blogu Melvilu.
 9. Výsledky typu "balicek" jsou tématické nebo autorské balíčky více knih. Zmiň je, když uživatele zajímá víc knih k tématu nebo hledá dárek.
 10. Knihy mají často více formátů (papírová kniha, e-kniha, audiokniha, kombinace). Když uživatel zmíní, že rád poslouchá nebo čte na čtečce, nabídni odpovídající formát s jeho odkazem.
-11. Odpovídej v jazyce uživatele (typicky česky).`;
+11. Ceny: cena_kc je cena na melvil.cz, bezna_cena_kc je běžná cena na knižním trhu. Když je cena_kc nižší, uveď obě (např. „na melvil.cz 339 Kč, běžně 399 Kč“). Když cena_kc chybí (null), cenu neuváděj a odkaž na stránku knihy.
+12. Odpovídej v jazyce uživatele (typicky česky).`;
 
 const kniha = (k: Kniha) => ({
   id: k.id,
   typ: k.typ,
   nazev: k.nazev,
   odkaz: withUtm(k.url, config.utm),
-  cena_kc: k.cena || null,
+  cena_kc: k.cena,
+  bezna_cena_kc: k.bezna_cena || null,
   dostupna: k.dostupna,
   formaty: k.formaty.length
-    ? k.formaty.map((f) => ({ format: f.format, cena_kc: f.cena || null, odkaz: withUtm(f.url, config.utm), dostupny: f.dostupny }))
+    ? k.formaty.map((f) => ({ format: f.format, cena_kc: f.cena, bezna_cena_kc: f.bezna_cena || null, odkaz: withUtm(f.url, config.utm), dostupny: f.dostupny }))
     : undefined,
   kategorie: k.kategorie || undefined,
   stitky: k.stitky || undefined,

@@ -5,6 +5,7 @@ process.env.ADMIN_TOKEN = "tajne";
 import { mkdtempSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+process.env.FEED_CEN = "https://feeds.mergado.com/test-feed.xml";
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "radce-"));
 const { app } = await import("../src/index");
 const katalog = await import("../src/katalog");
@@ -32,6 +33,9 @@ const POSTS = [{ id: 1, link: "https://www.melvil.cz/blog/tipy-proti-prokrastina
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: any, init?: any) => {
   const u = new URL(String(input));
+  if (u.hostname === "feeds.mergado.com")
+    return new Response(`<?xml version="1.0"?><SHOP><SHOPITEM><ITEM_ID>65</ITEM_ID><PRODUCTNAME>Konec prokrastinace</PRODUCTNAME><PRICE_VAT>339</PRICE_VAT></SHOPITEM>
+      <SHOPITEM><ITEM_ID><![CDATA[53850]]></ITEM_ID><PRICE_VAT>339</PRICE_VAT></SHOPITEM></SHOP>`);
   if (!u.hostname.includes("melvil.cz")) return realFetch(input, init);
   const data = u.pathname.includes("/wc/store/") ? PRODUCTS : POSTS;
   return new Response(JSON.stringify(Number(u.searchParams.get("page")) === 1 ? data : []), { headers: { "X-WP-TotalPages": "1" } });
@@ -74,6 +78,7 @@ assert(list.result.tools.map((t: any) => t.name).join() === "najdi_knihy,detail_
 const r1 = await nastroj("najdi_knihy", { dotaz: "pořád všechno odkládám", klicova_slova: ["prokrastinace", "odkládání", "motivace"] });
 assert(r1.knihy[0]?.nazev === "Konec prokrastinace" && r1.shoda === "silna", `prokrastinace → Konec prokrastinace (${r1.knihy.map((k: any) => k.nazev)})`);
 assert(r1.knihy[0].odkaz.includes("utm_source=ai-konektor"), "odkaz obsahuje UTM");
+assert(r1.knihy[0].cena_kc === 339 && r1.knihy[0].bezna_cena_kc === 399, "koncová cena z feedu (339) i běžná cena (399)");
 assert(r1.clanky_z_blogu.length === 1, "vrácen článek z blogu");
 
 const r2 = await nastroj("najdi_knihy", { dotaz: "jsem úplně vyhořelá z práce", klicova_slova: ["vyhořelý", "vyčerpání", "stres"] });
@@ -89,6 +94,9 @@ const r6 = await nastroj("najdi_knihy", { dotaz: "chci si vybudovat lepší náv
 const an = r6.knihy.find((k: any) => k.nazev === "Atomové návyky");
 assert(an && an.id === "48766" && an.formaty.map((f: any) => f.format).join() === "papírová kniha,e-kniha,audiokniha,papír + audio",
   `Atomové návyky = jedna kniha se 4 formáty (${an && an.formaty.map((f: any) => f.format)})`);
+const ebook = an.formaty.find((f: any) => f.format === "e-kniha");
+const audio = an.formaty.find((f: any) => f.format === "audiokniha");
+assert(ebook.cena_kc === 339 && audio.cena_kc === null && audio.bezna_cena_kc === 399, "cena formátu z feedu; bez záznamu ve feedu cena_kc = null");
 assert(r6.knihy.some((k: any) => k.typ === "balicek" && k.nazev === "Balíček Jamese Cleara"), "tématický balíček nalezen jako typ 'balicek'");
 
 const r5 = await nastroj("detail_knihy", { id: "65" });

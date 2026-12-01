@@ -10,7 +10,8 @@ import { config } from "./config";
 
 export interface Format {
   format: string; // papírová kniha / e-kniha / audiokniha / kombinace
-  cena: number;
+  cena: number | null; // koncová cena na melvil.cz (z feedu), null = neznámá
+  bezna_cena: number; // běžná cena (DPC) z API webu
   url: string;
   dostupny: boolean;
 }
@@ -20,7 +21,8 @@ export interface Kniha {
   typ: "kniha" | "balicek"; // balíček = tématický nebo autorský balíček více knih
   nazev: string;
   url: string; // hlavní produktová stránka
-  cena: number; // cena hlavní varianty
+  cena: number | null; // koncová cena hlavní varianty na melvil.cz (z feedu), null = neznámá
+  bezna_cena: number; // běžná cena (DPC) hlavní varianty
   dostupna: boolean;
   formaty: Format[];
   kategorie: string;
@@ -80,6 +82,25 @@ async function fetchAllPages<T>(baseUrl: string, perPage: number, maxPages = 100
   return out;
 }
 
+// Koncové ceny z feedu (Mergado → Heureka): API webu vrací jen běžnou cenu (DPC), sleva se dopočítává až v šabloně.
+let cenyZFeedu = new Map<string, number>();
+
+/** Stáhne XML feed a vrátí mapu ID produktu → koncová cena s DPH. */
+export async function nactiCenyZFeedu(url: string): Promise<Map<string, number>> {
+  const res = await fetch(url, { headers: { "User-Agent": UA } });
+  if (!res.ok) throw new Error(`Feed cen: HTTP ${res.status}`);
+  const xml = await res.text();
+  const ceny = new Map<string, number>();
+  for (const item of xml.split("<SHOPITEM>").slice(1)) {
+    const id = item.match(/<ITEM_ID>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/)?.[1];
+    const cena = item.match(/<PRICE_VAT>\s*(?:<!\[CDATA\[)?\s*([\d.,]+)/)?.[1];
+    if (id && cena) ceny.set(id, Number(cena.replace(",", ".")));
+  }
+  return ceny;
+}
+
+const koncovaCena = (p: StoreProduct): number | null => cenyZFeedu.get(String(p.id)) ?? null;
+
 const cenaKc = (p: StoreProduct) => Number(p.prices?.price || 0) / Math.pow(10, p.prices?.currency_minor_unit || 0);
 
 // Štítky, které jsou interní (marketing) a zákazníkovi nic neřeknou
@@ -121,11 +142,12 @@ export function sloucitTituly(produkty: StoreProduct[]): Kniha[] {
       typ: jenBalicky ? "balicek" : "kniha",
       nazev: stripHtml(hlavni.name).replace(PRIPONA_FORMATU, "").trim(),
       url: hlavni.permalink,
-      cena: cenaKc(hlavni),
+      cena: koncovaCena(hlavni),
+      bezna_cena: cenaKc(hlavni),
       dostupna: g.some((p) => p.is_purchasable && p.is_in_stock),
       formaty: jenBalicky && g.length === 1
         ? []
-        : g.map((p) => ({ format: nazevFormatu(p), cena: cenaKc(p), url: p.permalink, dostupny: Boolean(p.is_purchasable && p.is_in_stock) })),
+        : g.map((p) => ({ format: nazevFormatu(p), cena: koncovaCena(p), bezna_cena: cenaKc(p), url: p.permalink, dostupny: Boolean(p.is_purchasable && p.is_in_stock) })),
       kategorie: [...new Set(g.flatMap((p) => (p.categories || []).map((c) => stripHtml(c.name))))].join(" | "),
       stitky: [...new Set(g.flatMap((p) => (p.tags || []).map((t) => stripHtml(t.name))))].filter((t) => !INTERNI_STITKY.test(t)).join(" | "),
       anotace: truncate(nejdelsi(g.map((p) => stripHtml(p.short_description))), 1000),
@@ -219,6 +241,13 @@ export async function nactiZDisku(): Promise<boolean> {
 export async function reindex() {
   const start = Date.now();
   const produkty = await fetchAllPages<StoreProduct>(`${config.web}/wp-json/wc/store/v1/products`, 100);
+  if (config.feedCen) {
+    try {
+      cenyZFeedu = await nactiCenyZFeedu(config.feedCen);
+    } catch (e) {
+      console.error("Feed cen se nepodařilo načíst, ponechávám předchozí ceny", e); // ceny z minula zůstanou
+    }
+  }
   // vynecháme položky bez ceny, které nejdou koupit (zástupné/nevydané produkty)
   const k = sloucitTituly(
     produkty
@@ -236,6 +265,8 @@ export async function reindex() {
     produktu_stazeno: produkty.length,
     titulu_v_indexu: k.length,
     z_toho_balicku: k.filter((x) => x.typ === "balicek").length,
+    cen_ve_feedu: cenyZFeedu.size,
+    titulu_bez_koncove_ceny: k.filter((x) => x.cena === null).length,
     clanku_v_indexu: c.length,
     trvani_s: Math.round((Date.now() - start) / 1000),
     cas: new Date().toISOString(),
