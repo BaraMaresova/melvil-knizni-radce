@@ -1,6 +1,8 @@
 // Katalog a blog: stažení z veřejného API melvil.cz a full-textový index v paměti.
 // Bere se jen to, co je veřejně na webu (anotace, popis produktu, perex a začátek článku).
 
+import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
+import path from "node:path";
 import MiniSearch, { type SearchResult } from "minisearch";
 import { stripHtml, truncate } from "./text";
 import { processTerm } from "./czech";
@@ -188,6 +190,32 @@ export function nactiData(k: Kniha[], c: Clanek[]) {
   idxClanky = nc;
 }
 
+const souborKatalogu = () => (config.dataDir ? path.join(config.dataDir, "katalog.json") : "");
+
+/** Uloží katalog na disk (Railway Volume), aby se po restartu nemusel stahovat znovu. */
+async function ulozNaDisk(k: Kniha[], c: Clanek[]) {
+  const f = souborKatalogu();
+  if (!f) return;
+  await mkdir(path.dirname(f), { recursive: true });
+  await writeFile(f + ".tmp", JSON.stringify({ knihy: k, clanky: c, posledniIndexace }));
+  await rename(f + ".tmp", f); // atomická výměna – nikdy nezůstane rozepsaný soubor
+}
+
+/** Načte katalog z disku po startu serveru. Vrací true, pokud se podařilo. */
+export async function nactiZDisku(): Promise<boolean> {
+  const f = souborKatalogu();
+  if (!f) return false;
+  try {
+    const d = JSON.parse(await readFile(f, "utf8"));
+    if (!Array.isArray(d.knihy) || !d.knihy.length) return false;
+    nactiData(d.knihy, d.clanky || []);
+    posledniIndexace = { ...(d.posledniIndexace || {}), nacteno_z_disku: true };
+    return true;
+  } catch {
+    return false; // soubor zatím neexistuje nebo je poškozený → stáhne se z webu
+  }
+}
+
 export async function reindex() {
   const start = Date.now();
   const produkty = await fetchAllPages<StoreProduct>(`${config.web}/wp-json/wc/store/v1/products`, 100);
@@ -199,6 +227,10 @@ export async function reindex() {
   );
   const posty = await fetchAllPages<WpPost>(`${config.web}/wp-json/wp/v2/posts?_fields=id,link,date,title,excerpt,content`, 50);
   const c = posty.map(clanekZPostu);
+  // Pojistka: když web vrátí výrazně méně titulů než minule (výpadek, chyba API), starý katalog se ponechá
+  if (!k.length || (knihy.size && k.length < knihy.size * 0.5)) {
+    throw new Error(`Podezřele málo titulů (${k.length}, dosud ${knihy.size}) – ponechávám původní katalog`);
+  }
   nactiData(k, c);
   posledniIndexace = {
     produktu_stazeno: produkty.length,
@@ -208,6 +240,7 @@ export async function reindex() {
     trvani_s: Math.round((Date.now() - start) / 1000),
     cas: new Date().toISOString(),
   };
+  await ulozNaDisk(k, c).catch((e) => console.error("Uložení katalogu na disk selhalo", e));
   return posledniIndexace;
 }
 

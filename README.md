@@ -1,7 +1,7 @@
 # Knižní rádce Melvil – MCP konektor
 
 Konektor pro AI aplikace (Claude a další), který zákazníkům doporučuje knihy z melvil.cz podle jejich problému.
-Běží jako Node.js server na Railway. Data bere jen z veřejného webu: katalog (WooCommerce Store API) a blog (WordPress API). Index drží v paměti a obnovuje ho jednou denně.
+Běží jako Node.js server na Railway. Data bere jen z veřejného webu: katalog (WooCommerce Store API) a blog (WordPress API). Katalog drží v paměti, ukládá ho na disk (Railway Volume) a obnovuje ho jednou denně.
 
 ## Jak funguje
 
@@ -18,14 +18,21 @@ Běží jako Node.js server na Railway. Data bere jen z veřejného webu: katalo
 
 1. Railway → **New Project** → **Deploy from GitHub repo** → vyber tento repozitář.
 2. Záložka **Variables:** přidej `ADMIN_TOKEN` (libovolné dlouhé heslo). Ostatní proměnné jsou volitelné, viz `.env.example`.
-3. Záložka **Settings → Networking:** klikni na **Generate Domain**. Vznikne adresa typu `https://xxx.up.railway.app`.
-4. Po startu se katalog načítá **cca 5–10 minut**, protože API melvil.cz odpovídá pomalu. Stav ukáže `https://xxx.up.railway.app/stav` (`titulu_v_indexu`).
-5. MCP adresa konektoru: `https://xxx.up.railway.app/mcp`.
+3. **Úložiště katalogu:** na plátně projektu klikni pravým tlačítkem na službu → **Attach Volume** a jako Mount Path zadej `/data`. Konektor si cestu najde sám. Katalog má jednotky MB, takže náklad je zanedbatelný (Volume stojí 0,15 USD za GB měsíčně).
+4. Záložka **Settings → Networking:** klikni na **Generate Domain**. Vznikne adresa typu `https://xxx.up.railway.app`.
+5. **První start:** katalog se stahuje **cca 5–10 minut**, protože API melvil.cz odpovídá pomalu. Stav ukáže `https://xxx.up.railway.app/stav` (`pripraveno`, `titulu_v_indexu`). Při každém dalším startu se katalog načte z disku za pár sekund a čerstvý se stáhne na pozadí.
+6. MCP adresa konektoru: `https://xxx.up.railway.app/mcp`.
 
 Ruční obnova katalogu:
 ```
 curl -X POST https://xxx.up.railway.app/admin/reindex -H "Authorization: Bearer <ADMIN_TOKEN>"
 ```
+
+## Pojistky
+
+- **Katalog se načítá:** dokud není katalog načtený, nástroje vrátí „katalog se načítá“, ne „žádná shoda“. AI tak nezačne doporučovat knihy jiných nakladatelů.
+- **Výpadek webu:** když obnova vrátí méně než polovinu titulů oproti minule, zůstane původní katalog.
+- **Rozepsaný soubor:** katalog se na disk zapisuje atomicky, takže po pádu nikdy nezůstane poškozený soubor.
 
 ## Vyzkoušení v Claude
 

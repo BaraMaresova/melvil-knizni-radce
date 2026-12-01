@@ -2,7 +2,7 @@ import http from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createServer } from "./server";
 import { config } from "./config";
-import { reindex, posledniIndexace, pocetKnih } from "./katalog";
+import { reindex, posledniIndexace, pocetKnih, nactiZDisku } from "./katalog";
 
 const CORS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -58,7 +58,9 @@ export const app = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         sluzba: "Knižní rádce Melvil (MCP konektor)",
         mcp_endpoint: "/mcp",
-        knih_v_indexu: pocetKnih(),
+        pripraveno: pocetKnih() > 0,
+        titulu_v_indexu: pocetKnih(),
+        ulozeni_na_disk: config.dataDir ? "zapnuto" : "vypnuto (katalog jen v paměti)",
         posledni_indexace: posledniIndexace,
       });
     }
@@ -81,6 +83,10 @@ async function obnova() {
 // Spuštění serveru (nespouští se v testech)
 if (process.env.NODE_ENV !== "test") {
   app.listen(config.port, () => console.log(`Knižní rádce běží na portu ${config.port}`));
-  obnova(); // načíst katalog hned po startu
+  // po startu: nejdřív rychle načíst uložený katalog z disku, pak stáhnout čerstvý z webu
+  nactiZDisku().then((ok) => {
+    console.log(ok ? `Katalog načten z disku (${pocetKnih()} titulů)` : "Uložený katalog není, stahuji z webu");
+    obnova();
+  });
   setInterval(obnova, config.obnovaHodin * 3600 * 1000).unref();
 }

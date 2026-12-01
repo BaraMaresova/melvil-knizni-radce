@@ -4,6 +4,8 @@ export const config = {
   web: process.env.WEB || "https://www.melvil.cz",
   utm: process.env.UTM || "utm_source=ai-konektor&utm_medium=mcp&utm_campaign=knizni-radce",
   adminToken: process.env.ADMIN_TOKEN || "",
+  // složka pro uložení katalogu (Railway Volume); bez ní se katalog drží jen v paměti
+  dataDir: process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || "",
   // jak často obnovovat katalog (hodiny)
   // zahrnout slovenská vydání (sk-book, sk-ebook)?
   slovenskeTituly: process.env.SLOVENSKE_TITULY === "1",

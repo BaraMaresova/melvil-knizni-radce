@@ -2,7 +2,12 @@
 // Spuštění: npm test
 export {};
 process.env.ADMIN_TOKEN = "tajne";
+import { mkdtempSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "radce-"));
 const { app } = await import("../src/index");
+const katalog = await import("../src/katalog");
 
 const prod = (id: number, name: string, short: string, cats: string[], price = "399", purch = true, type = "simple", slug = `kniha-${id}`) => ({
   id, type, name, permalink: `https://www.melvil.cz/${slug}/`, short_description: `<p>${short}</p>`,
@@ -42,9 +47,24 @@ const rpc = async (id: number, method: string, params: any = {}) => {
 };
 const nastroj = async (name: string, args: any) => JSON.parse((await rpc(9, "tools/call", { name, arguments: args })).result.content[0].text);
 
+const r0 = await rpc(0, "tools/call", { name: "najdi_knihy", arguments: { dotaz: "odkládám", klicova_slova: ["prokrastinace"] } });
+assert(r0.result.isError && r0.result.content[0].text.includes("NEDOPORUČUJ"), "před načtením katalogu: hláška 'katalog se načítá', ne 'žádná shoda'");
+
 assert((await fetch(base + "/admin/reindex", { method: "POST" })).status === 401, "obnova katalogu bez tokenu odmítnuta");
 const idx: any = await (await fetch(base + "/admin/reindex", { method: "POST", headers: { Authorization: "Bearer tajne" } })).json();
 assert(idx.titulu_v_indexu === 5 && idx.z_toho_balicku === 1, `5 titulů vč. 1 balíčku; formáty sloučeny, zástupný a slovenský titul vynechán (${JSON.stringify(idx)})`);
+
+assert(existsSync(path.join(process.env.DATA_DIR!, "katalog.json")), "katalog uložen na disk");
+
+// simulace restartu: prázdná paměť → načtení z disku
+katalog.nactiData([], []);
+assert(katalog.pocetKnih() === 0 && (await katalog.nactiZDisku()) && katalog.pocetKnih() === 5, "po restartu se katalog načte z disku");
+
+// pojistka: web vrátí podezřele málo titulů → starý katalog zůstane
+const puvodni = PRODUCTS.splice(1);
+const spatne = await fetch(base + "/admin/reindex", { method: "POST", headers: { Authorization: "Bearer tajne" } });
+PRODUCTS.push(...puvodni);
+assert(spatne.status === 500 && katalog.pocetKnih() === 5, "při výpadku webu (málo titulů) zůstává původní katalog");
 
 const init = await rpc(1, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
 assert(init.result?.instructions?.includes("POUZE knihy z melvil.cz"), "initialize vrací pokyny (Melvil první)");
