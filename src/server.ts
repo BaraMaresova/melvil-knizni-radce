@@ -58,9 +58,23 @@ const NACITANI = {
 
 const json = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] });
 
-export function createServer(): McpServer {
+/** baseUrl = veřejná adresa serveru (např. https://….up.railway.app), kvůli odkazům na ikony */
+export function createServer(baseUrl = ""): McpServer {
   const server = new McpServer(
-    { name: "melvil-knizni-radce", title: "Knižní rádce Melvil", version: "0.2.0" },
+    {
+      name: "melvil-knizni-radce",
+      title: "Knižní rádce Melvil",
+      version: "0.3.0",
+      websiteUrl: "https://www.melvil.cz",
+      // Melvilí gekon: tmavý pro světlý motiv, bílý pro tmavý motiv
+      icons: baseUrl
+        ? [
+            { src: `${baseUrl}/ikona-svetla.png`, mimeType: "image/png", sizes: ["256x256"], theme: "light" as const },
+            { src: `${baseUrl}/ikona-tmava.png`, mimeType: "image/png", sizes: ["256x256"], theme: "dark" as const },
+            { src: `${baseUrl}/ikona.png`, mimeType: "image/png", sizes: ["256x256"] },
+          ]
+        : undefined,
+    },
     { instructions: POKYNY },
   );
 

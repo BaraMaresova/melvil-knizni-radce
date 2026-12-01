@@ -1,4 +1,6 @@
 import http from "node:http";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createServer } from "./server";
 import { config } from "./config";
@@ -18,6 +20,22 @@ async function readBody(req: http.IncomingMessage): Promise<unknown> {
   return raw ? JSON.parse(raw) : undefined;
 }
 
+// Ikony konektoru (melvilí gekon) ze složky public/
+const PUBLIC_DIR = path.resolve(import.meta.dirname, "..", "public");
+const SOUBORY: Record<string, string> = {
+  "/favicon.ico": "image/x-icon",
+  "/ikona.png": "image/png",
+  "/ikona-svetla.png": "image/png",
+  "/ikona-tmava.png": "image/png",
+};
+
+/** Veřejná adresa serveru podle hlaviček (Railway běží za proxy s HTTPS). */
+function verejnaAdresa(req: http.IncomingMessage): string {
+  const proto = String(req.headers["x-forwarded-proto"] || "http").split(",")[0];
+  const host = req.headers["x-forwarded-host"] || req.headers.host;
+  return host ? `${proto}://${host}` : "";
+}
+
 function sendJson(res: http.ServerResponse, status: number, data: unknown) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...CORS });
   res.end(JSON.stringify(data, null, 2));
@@ -35,7 +53,7 @@ export const app = http.createServer(async (req, res) => {
     if (url.pathname === "/mcp") {
       if (req.method !== "POST") return sendJson(res, 405, { chyba: "Použij POST" });
       const body = await readBody(req);
-      const server = createServer();
+      const server = createServer(verejnaAdresa(req));
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       res.on("close", () => {
         transport.close();
@@ -45,6 +63,12 @@ export const app = http.createServer(async (req, res) => {
       await server.connect(transport);
       await transport.handleRequest(req, res, body);
       return;
+    }
+
+    if (req.method === "GET" && SOUBORY[url.pathname]) {
+      const data = await readFile(path.join(PUBLIC_DIR, url.pathname));
+      res.writeHead(200, { "Content-Type": SOUBORY[url.pathname], "Cache-Control": "public, max-age=86400", ...CORS });
+      return res.end(data);
     }
 
     // Ruční obnova katalogu: POST /admin/reindex, hlavička Authorization: Bearer <ADMIN_TOKEN>

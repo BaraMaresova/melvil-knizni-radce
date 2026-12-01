@@ -72,6 +72,11 @@ assert(spatne.status === 500 && katalog.pocetKnih() === 5, "při výpadku webu (
 
 const init = await rpc(1, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
 assert(init.result?.instructions?.includes("POUZE knihy z melvil.cz"), "initialize vrací pokyny (Melvil první)");
+const ikony = init.result?.serverInfo?.icons ?? [];
+assert(ikony.length === 3 && ikony[0].src.startsWith(base), "serverInfo obsahuje ikony gekona s absolutní adresou");
+const ik = await fetch(ikony[0].src);
+assert(ik.ok && ik.headers.get("content-type") === "image/png" && (await ik.arrayBuffer()).byteLength > 1000, "ikona se servíruje jako PNG");
+assert((await fetch(base + "/favicon.ico")).ok, "favicon.ico se servíruje");
 const list = await rpc(2, "tools/list");
 assert(list.result.tools.map((t: any) => t.name).join() === "najdi_knihy,detail_knihy", "nástroje: najdi_knihy, detail_knihy");
 
